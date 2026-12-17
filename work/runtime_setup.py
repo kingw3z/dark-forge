@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import stat
 import tempfile
@@ -24,6 +25,8 @@ def portable_executable():
 
 def extract_checked(archive, destination):
     with zipfile.ZipFile(archive) as z:
+        if sum(item.file_size for item in z.infolist()) > 16 * 1024**3:
+            raise ValueError("O conteúdo do instalador excede o limite de segurança.")
         for item in z.infolist():
             path = PurePosixPath(item.filename.replace("\\", "/"))
             if path.is_absolute() or ".." in path.parts or any(":" in part for part in path.parts):
@@ -38,30 +41,40 @@ def install_runtime(progress):
     with urllib.request.urlopen(req, timeout=30) as response:
         release = json.load(response)
     asset = next((a for a in release.get("assets", []) if a.get("name") == "ollama-windows-amd64.zip"), None)
-    if not asset or not asset.get("digest", "").startswith("sha256:"):
+    if not asset or not re.fullmatch(r"sha256:[a-fA-F0-9]{64}", str(asset.get("digest") or "")):
         raise ValueError("A versão oficial não forneceu o arquivo ou a verificação SHA-256.")
     url = asset["browser_download_url"]
     if not url.startswith("https://github.com/ollama/ollama/releases/download/"):
         raise ValueError("Origem do download inválida.")
     root = runtime_root()
     root.mkdir(parents=True, exist_ok=True)
+    total = int(asset.get("size", 0))
+    if not 0 < total <= 8 * 1024**3:
+        raise ValueError("O tamanho do download oficial é inválido.")
+    if shutil.disk_usage(root).free < total + 256 * 1024**2:
+        raise ValueError("Espaço insuficiente para baixar o Ollama. Libere espaço e tente novamente.")
     with tempfile.TemporaryDirectory(prefix=".install-", dir=root) as temporary:
         temp = Path(temporary)
         archive = temp / "runtime.zip"
         digest = hashlib.sha256()
         downloaded = 0
-        total = int(asset.get("size", 0))
         req = urllib.request.Request(url, headers={"User-Agent": "DarkForge/3.1"})
         with urllib.request.urlopen(req, timeout=120) as response, archive.open("wb") as output:
             while chunk := response.read(1024 * 1024):
                 output.write(chunk)
                 digest.update(chunk)
                 downloaded += len(chunk)
+                if downloaded > total:
+                    raise ValueError("O download excedeu o tamanho informado pelo GitHub.")
                 progress(min(95, int(downloaded * 95 / total)) if total else 0, "Baixando Ollama")
-        if digest.hexdigest() != asset["digest"].split(":", 1)[1] or (total and downloaded != total):
+        if digest.hexdigest() != asset["digest"].split(":", 1)[1].lower() or downloaded != total:
             raise ValueError("A verificação do download falhou.")
         progress(96, "Verificando e extraindo")
         unpacked = temp / "unpacked"
+        with zipfile.ZipFile(archive) as z:
+            needed = sum(item.file_size for item in z.infolist())
+        if shutil.disk_usage(root).free < needed + 256 * 1024**2:
+            raise ValueError("Espaço insuficiente para extrair o Ollama.")
         extract_checked(archive, unpacked)
         if not next(unpacked.rglob("ollama.exe"), None):
             raise ValueError("Executável do Ollama ausente.")

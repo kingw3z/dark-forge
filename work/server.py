@@ -27,6 +27,8 @@ PULL_LOCK = threading.Lock()
 PULL_STATE = {"running": False, "progress": 0, "status": ""}
 RUNTIME_LOCK = threading.Lock()
 RUNTIME_STATE = {"running": False, "progress": 0, "status": ""}
+SETUP_LOCK = threading.Lock()
+SETUP_STATE = {"running": False, "stage": "idle", "message": ""}
 
 def ollama_executable():
     found = shutil.which("ollama")
@@ -42,9 +44,16 @@ def install_runtime():
         RUNTIME_STATE = {"running": percent < 100, "progress": percent, "status": status}
     try:
         runtime_setup.install_runtime(progress)
-        start_ollama()
     except Exception as error:
         RUNTIME_STATE = {"running": False, "progress": 0, "status": "Falha na instalação. " + str(error)}
+        raise
+
+def install_runtime_worker():
+    try:
+        install_runtime()
+        start_ollama()
+    except Exception:
+        pass
     finally:
         RUNTIME_LOCK.release()
 
@@ -63,8 +72,10 @@ def start_ollama():
     if not exe:
         raise ValueError("Instale o Ollama pelo link oficial primeiro.")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    env = os.environ.copy()
+    env["OLLAMA_HOST"] = "127.0.0.1:11434"
     subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, creationflags=flags)
+                     stderr=subprocess.DEVNULL, creationflags=flags, env=env)
 
 def pull_ollama(model):
     global PULL_STATE
@@ -83,8 +94,59 @@ def pull_ollama(model):
         PULL_STATE = {"running": False, "progress": 100, "status": "Concluído"}
     except Exception:
         PULL_STATE = {"running": False, "progress": 0, "status": "Falha no download. Confira a conexão e o Ollama."}
+        raise
+
+def pull_ollama_worker(model):
+    try:
+        pull_ollama(model)
+    except Exception:
+        pass
     finally:
         PULL_LOCK.release()
+
+def configure_ai():
+    global SETUP_STATE, PULL_STATE
+    def stage(name, message, running=True):
+        global SETUP_STATE
+        SETUP_STATE = {"running": running, "stage": name, "message": message}
+    try:
+        state = ollama_status()
+        if not state["running"] and not state["installed"]:
+            stage("runtime", "Instalando Ollama portátil")
+            with RUNTIME_LOCK:
+                install_runtime()
+            state = ollama_status()
+        if not state["running"]:
+            stage("start", "Iniciando Ollama")
+            start_ollama()
+            for _ in range(60):
+                state = ollama_status()
+                if state["running"]:
+                    break
+                time.sleep(0.5)
+            if not state["running"]:
+                raise ValueError("Ollama não respondeu. Verifique se a porta 11434 está disponível.")
+        if MODEL not in state["models"]:
+            stage("model", "Baixando Qwen3 4B")
+            if not PULL_LOCK.acquire(blocking=False):
+                raise ValueError("Já existe um download do modelo em andamento.")
+            try:
+                PULL_STATE = {"running": True, "progress": 0, "status": "Iniciando", "model": MODEL}
+                pull_ollama(MODEL)
+            finally:
+                PULL_LOCK.release()
+            state = ollama_status()
+        if not state["running"] or MODEL not in state["models"]:
+            raise ValueError("O modelo ainda não está disponível. Tente configurar novamente.")
+        stage("ready", "Ollama e Qwen3 4B prontos.", False)
+    except Exception as error:
+        stage("error", "Configuração interrompida. " + str(error), False)
+
+def configure_ai_worker():
+    try:
+        configure_ai()
+    finally:
+        SETUP_LOCK.release()
 
 def request_json(url, body, headers, timeout=180):
     req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
@@ -422,7 +484,7 @@ class Handler(BaseHTTPRequestHandler):
             state = ollama_status()
             self.reply(200, {**state, "ready": state["running"] and MODEL in state["models"],
                              "provider": PROVIDER, "model": MODEL, "download": PULL_STATE, "runtime": RUNTIME_STATE,
-                             "application": "dark-forge"})
+                             "setup": SETUP_STATE, "application": "dark-forge"})
         elif self.path == "/api/update/status":
             self.reply(200, {"version": updater.VERSION, **updater.STATE})
         elif self.path == "/":
@@ -437,7 +499,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host() or self.headers.get("Origin") != origin or not secrets.compare_digest(self.headers.get("X-Dark-Forge", ""), TOKEN):
             self.reply(403, {"error": "Acesso recusado."})
             return
-        if self.path not in ("/api/storyboard", "/api/enrich", "/api/prompt", "/api/refine-images", "/api/translate", "/api/ollama/pull", "/api/setup/start", "/api/setup/runtime", "/api/setup/exit", "/api/update/check", "/api/update/install"):
+        if self.path not in ("/api/storyboard", "/api/enrich", "/api/prompt", "/api/refine-images", "/api/translate", "/api/ollama/pull", "/api/setup/start", "/api/setup/runtime", "/api/setup/configure", "/api/setup/exit", "/api/update/check", "/api/update/install"):
             self.reply(404, {"error": "Rota desconhecida."})
             return
         try:
@@ -445,6 +507,16 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 250000:
                 raise ValueError("Projeto muito grande ou vazio.")
             data = json.loads(self.rfile.read(length))
+            if self.path == "/api/setup/configure":
+                if not SETUP_LOCK.acquire(blocking=False):
+                    raise ValueError("A configuração já está em andamento.")
+                global SETUP_STATE
+                SETUP_STATE = {"running": True, "stage": "check", "message": "Verificando instalações existentes"}
+                threading.Thread(target=configure_ai_worker, daemon=True).start()
+                self.reply(202, {"status": "Configuração iniciada"})
+                return
+            if SETUP_STATE["running"] and self.path in ("/api/setup/start", "/api/setup/runtime", "/api/ollama/pull", "/api/setup/exit"):
+                raise ValueError("Aguarde a configuração da IA terminar.")
             if self.path == "/api/enrich":
                 project = data.get("project")
                 count = int(data.get("count", 5))
@@ -479,7 +551,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not RUNTIME_LOCK.acquire(blocking=False):
                     raise ValueError("A instalação já está em andamento.")
                 RUNTIME_STATE = {"running": True, "progress": 0, "status": "Iniciando"}
-                threading.Thread(target=install_runtime, daemon=True).start()
+                threading.Thread(target=install_runtime_worker, daemon=True).start()
                 self.reply(202, {"status": "Instalação iniciada"})
                 return
             if self.path == "/api/setup/exit":
@@ -499,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not PULL_LOCK.acquire(blocking=False):
                     raise ValueError("Já existe um download em andamento.")
                 PULL_STATE = {"running": True, "progress": 0, "status": "Iniciando", "model": model}
-                threading.Thread(target=pull_ollama, args=(model,), daemon=True).start()
+                threading.Thread(target=pull_ollama_worker, args=(model,), daemon=True).start()
                 self.reply(202, {"status": "Download iniciado"})
                 return
             if self.path == "/api/refine-images":

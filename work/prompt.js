@@ -32,6 +32,16 @@
     }
     const cacheKey=protectedText+'|'+JSON.stringify(labels);
     if (translations.has(cacheKey)) return translations.get(cacheKey);
+    let localResult=window.DFLocalTranslate ? await window.DFLocalTranslate([protectedText]) : null;
+    if(localResult){
+      let translated=localResult[0];
+      for(const {label,name} of labels){
+        translated=translated.replace(new RegExp(escapeRe(label.replace('Personagem','Character')),'gi'),()=>name)
+          .replace(new RegExp(escapeRe(label),'gi'),()=>name);
+      }
+      translations.set(cacheKey,translated);return translated;
+    }
+    if(!$('allowExternalTranslation')?.checked)throw new Error('Configure o Ollama em Modelos e conexões ou autorize a tradução externa nessa tela.');
     // MyMemory accepts at most 500 UTF-8 bytes per request.
     const chunks=[];let remaining=protectedText;
     while(new TextEncoder().encode(remaining).length>400){

@@ -11,6 +11,6 @@ ui = ui.replace('<option value="rules">Rascunho por regras</option><option value
                 '<option value="ai" selected>Ollama local</option><option value="rules">Rascunho manual por regras</option>')
 scripts = ["anime.js", "prompt.js", "enrichment.js", "storyboard.js", "image-prompts.js", "studio-integration.js", "setup.js", "board-preview.js", "update-ui.js"]
 html = ui.replace("</body></html>", "".join("<script>" + Path("work", name).read_text(encoding="utf-8") + "</script>" for name in scripts) + "</body></html>")
-Path("outputs/Dark_Forge_3_3.html").write_text(html, encoding="utf-8")
+Path("outputs/Dark_Forge_3_4.html").write_text(html, encoding="utf-8")
 for i, script in enumerate(re.findall(r"<script>(.*?)</script>", html, re.S)):
     Path(f"work/v3-check-{i}.js").write_text(script, encoding="utf-8")

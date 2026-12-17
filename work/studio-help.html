@@ -2,10 +2,11 @@
 <section id="studioHelp" class="main" hidden>
   <div class="stage-head"><div><div class="eyebrow">Configuração</div><h2>Modelos e conexões</h2><p>Configure o assistente local para criar storyboards a partir do conceito.</p></div></div>
   <div class="panel"><h3>Ollama e Qwen3</h3>
-    <ol><li>Se necessário, <a href="https://ollama.com/download/windows" target="_blank" rel="noopener">baixe e instale o Ollama para Windows</a>.</li>
-    <li>Volte ao Dark Forge e clique em verificar. O aplicativo tenta iniciar o Ollama automaticamente.</li>
-    <li>Baixe o Qwen3 4B pelo botão abaixo. São cerca de 2,5 GB e a primeira geração pode demorar.</li></ol>
-    <div class="actions"><button id="checkSetup">Verificar conexão</button><button id="pullModel" class="primary">Baixar Qwen3 4B</button></div>
+    <ol><li>Clique em Configurar IA local. O aplicativo reutiliza o Ollama e o modelo se já estiverem disponíveis.</li>
+    <li>Se faltar algo, ele baixa o Ollama oficial e o Qwen3 4B, inicia o serviço e verifica a conexão. São cerca de 1,8 GB e 2,5 GB, respectivamente.</li>
+    <li>A primeira geração pode demorar. Se a configuração falhar, confira a conexão e o espaço livre e tente novamente.</li></ol>
+    <div class="actions"><button id="checkSetup">Verificar conexão</button><button id="pullModel" class="primary">Configurar IA local</button></div>
+    <p class="hint">Reserve cerca de 7 GB livres para instalar o runtime e o modelo. A aceleração por GPU depende dos drivers compatíveis. Consulte os <a href="https://docs.ollama.com/windows" target="_blank" rel="noopener">requisitos do Windows</a> ou o <a href="https://ollama.com/download/windows" target="_blank" rel="noopener">instalador oficial</a> se precisar.</p>
     <p id="pullStatus" class="hint" role="status">Use o aplicativo para verificar o modelo.</p>
   </div>
   <div class="panel"><h3>Prompts de imagem opcionais</h3>
@@ -13,7 +14,9 @@
     <p>Você pode enviar a sequência ao storyboard de vídeo e revisar câmera, ação e tempos.</p>
   </div>
   <div class="panel"><h3>Conexões e privacidade</h3>
-    <p>O Ollama processa os textos no computador. A busca AniList e a tradução MyMemory usam a internet e enviam os termos ou textos consultados a esses serviços. O download do modelo também precisa de internet.</p>
+    <p>O Ollama processa os textos no computador. A busca AniList envia o nome pesquisado pela internet. Atualizações e downloads também exigem conexão. A tradução externa é opcional.</p>
+    <label><input type="checkbox" id="allowExternalTranslation"> Permitir tradução pelo MyMemory quando o Ollama não estiver pronto</label>
+    <p class="hint">Ao ativar, os textos enviados para tradução serão compartilhados com o MyMemory.</p>
     <button id="exitApp">Encerrar Dark Forge</button>
   </div>
 </section>

@@ -4,7 +4,7 @@ Estúdio local de pré-produção para criar storyboards editáveis e prompts em
 
 ## Windows
 
-Baixe `DarkForge.exe` na seção Releases, abra o arquivo e siga os botões do assistente local. O Ollama portátil e o modelo são baixados sob demanda. Também é possível usar uma instalação existente do Ollama. Não é necessária conta para executar a IA local.
+Baixe `DarkForge.exe` na seção Releases e abra o arquivo. Clique em Configurar IA local se necessário. O aplicativo reutiliza o Ollama e o Qwen3 4B existentes. Quando necessário, baixa o runtime oficial e o modelo, inicia o serviço e verifica a conexão. São cerca de 1,8 GB para o runtime e 2,5 GB para o modelo. Não é necessária conta para executar a IA local.
 
 O aplicativo abre a interface no navegador. Escreva o conceito e avance para criar o storyboard. Revise os planos, ajuste a direção e exporte o prompt em TXT, JSON ou pelo diálogo de impressão em PDF.
 
@@ -27,16 +27,18 @@ O build gera o executável e o ZIP em `outputs`. O processo de assinatura exige 
 
 O aplicativo consulta a versão pública mais recente em GitHub ao abrir e baixa versões novas em segundo plano. A instalação pede confirmação para reiniciar. O manifesto deve ter assinatura válida da chave pública incluída no aplicativo, e o executável deve corresponder ao SHA-256 e tamanho assinados.
 
-Para publicar uma versão, atualize a versão e os caminhos em `work/updater.py` e `work/build-release.py`. Gere o build no Windows e publique os três arquivos de `work/release-assets-33` como assets da release 3.3. A chave privada fica protegida por DPAPI no perfil Windows do responsável. Guarde uma cópia segura e planeje a rotação da chave antes de trocar de conta ou computador.
+Para publicar uma versão, atualize a versão e os caminhos em `work/updater.py` e `work/build-release.py`. Gere o build no Windows e publique os três arquivos de `work/release-assets-34` como assets da release 3.4. A chave privada fica protegida por DPAPI no perfil Windows do responsável. Guarde uma cópia segura e planeje a rotação da chave antes de trocar de conta ou computador.
 
 ## Testes
 
 ```powershell
 python work/qa-runtime.py
+python work/qa-setup.py
 python work/qa-updater.py
 python work/qa-story-quality.py
 npm install --prefix work/qa-dom jsdom
 node work/qa-studio.cjs
+node work/qa-connections.cjs
 ```
 
 O teste do atualizador usa a chave DPAPI local para criar uma versão de teste. O teste de interface simula downloads. A geração real exige Ollama e o modelo instalado.
@@ -44,4 +46,4 @@ Com o serviço disponível, `python work/qa-live-story.py` verifica uma sequênc
 
 ## Privacidade
 
-O texto enviado ao Ollama é processado localmente. A consulta de personagens usa AniList. A tradução alternativa sem Ollama usa MyMemory. Downloads e verificações de atualização acessam os serviços correspondentes.
+O texto enviado ao Ollama é processado localmente. A consulta de personagens usa AniList. A tradução alternativa sem Ollama usa MyMemory somente quando autorizada em Modelos e conexões. Downloads e verificações de atualização acessam os serviços correspondentes.

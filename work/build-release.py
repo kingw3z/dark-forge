@@ -4,17 +4,18 @@ import sys
 import zipfile
 
 root = Path.cwd()
-stage = root / "work" / "release-33"
+stage = root / "work" / "release-34"
 stage.mkdir(exist_ok=True)
-shutil.copyfile(root / "outputs" / "Dark_Forge_3_3.html", stage / "Dark_Forge.html")
+shutil.copyfile(root / "outputs" / "Dark_Forge_3_4.html", stage / "Dark_Forge.html")
 for name in ("server.py", "runtime_setup.py", "updater.py", "update-public.pem"):
     shutil.copyfile(root / "work" / name, stage / name)
-readme = """DARK FORGE 3.3
+readme = """DARK FORGE 3.4
 
 1. Extraia todos os arquivos do ZIP.
 2. Abra DarkForge.exe. A interface abre no navegador.
-3. Se o assistente local não estiver pronto, clique em Instalar Ollama
-   e depois em Baixar Qwen3 4B. Os downloads exigem internet e espaço livre.
+3. Se o assistente local não estiver pronto, clique em Configurar IA local.
+   O aplicativo baixa apenas o que falta e inicia o serviço. Ollama pode
+   ocupar cerca de 1,8 GB e Qwen3 4B cerca de 2,5 GB.
 4. Escreva o conceito e avance. A IA enriquece a direção e cria o storyboard.
    Use Enriquecer com Ollama para revisar a direção antes de avançar.
    Revise cada quadro e gere o prompt em inglês na etapa de entrega.
@@ -29,7 +30,8 @@ O Ollama e o modelo ficam no computador. O instalador portátil é destinado
 ao Windows x64. O download do runtime pode usar cerca de 1,8 GB e o modelo
 cerca de 2,5 GB. Se o Ollama já estiver instalado, ele será reutilizado.
 O executável foi criado localmente e não possui assinatura digital.
-Busca de personagens e tradução podem usar serviços externos.
+Busca de personagens usa AniList pela internet. A tradução externa pelo
+MyMemory é opcional e pode ser autorizada em Modelos e conexões.
 """
 (stage / "LEIA-ME.txt").write_text(readme, encoding="utf-8")
 sys.path.insert(0, str(root / "work" / "build-tools"))
@@ -41,15 +43,15 @@ PyInstaller.__main__.run([
     "--add-data", str(stage / "update-public.pem") + ";.",
     "--paths", str(root / "work" / "signing-tools"),
     "--paths", str(stage), "--distpath", str(root / "work" / "dist"),
-    "--workpath", str(root / "work" / "pyinstaller-build-33"),
+    "--workpath", str(root / "work" / "pyinstaller-build-34"),
     "--specpath", str(root / "work" / "spec"), "--noconfirm"
 ])
 shutil.copyfile(root / "work" / "dist" / "DarkForge.exe", stage / "DarkForge.exe")
-with zipfile.ZipFile(root / "outputs" / "Dark_Forge_3_3_PC.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+with zipfile.ZipFile(root / "outputs" / "Dark_Forge_3_4_PC.zip", "w", zipfile.ZIP_DEFLATED) as archive:
     for name in ("DarkForge.exe", "LEIA-ME.txt"):
         archive.write(stage / name, name)
 print("Pacote criado.")
 sys.path.insert(0, str(root / "work"))
 from release_sign import sign
-sign(stage / "DarkForge.exe", "3.3.0", root / "work" / "release-assets-33")
-shutil.copyfile(stage / "DarkForge.exe", root / "work" / "release-assets-33" / "DarkForge.exe")
+sign(stage / "DarkForge.exe", "3.4.0", root / "work" / "release-assets-34")
+shutil.copyfile(stage / "DarkForge.exe", root / "work" / "release-assets-34" / "DarkForge.exe")

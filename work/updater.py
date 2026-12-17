@@ -22,7 +22,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
-VERSION = "3.3.0"
+VERSION = "3.4.0"
 REPOSITORY = "kingw3z/dark-forge"
 MAX_EXE = 100 * 1024 * 1024
 LOCK = threading.Lock()

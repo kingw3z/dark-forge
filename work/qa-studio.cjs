@@ -1,6 +1,6 @@
 const fs=require('fs'),assert=require('assert');
 const {JSDOM,VirtualConsole}=require('./qa-dom/node_modules/jsdom');
-const html=fs.readFileSync('outputs/Dark_Forge_3_3.html','utf8');
+const html=fs.readFileSync('outputs/Dark_Forge_3_4.html','utf8');
 const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e.message));
 const requests=[];let ready=false,installed=false,running=false;
 const dom=new JSDOM(html,{url:'http://127.0.0.1:8765/',runScripts:'dangerously',virtualConsole:vc,pretendToBeVisual:true,
@@ -10,8 +10,7 @@ const dom=new JSDOM(html,{url:'http://127.0.0.1:8765/',runScripts:'dangerously',
     requests.push(String(url));const body=opt.body?JSON.parse(opt.body):{};
     let data={};
     if(url==='/api/status'||url==='/api/setup/status')data={ready,installed,running,provider:'ollama',model:'qwen3:4b',runtime:{},download:{}};
-    if(url==='/api/setup/runtime'){installed=true;running=true;}
-    if(url==='/api/ollama/pull'){ready=true;}
+    if(url==='/api/setup/configure'){installed=true;running=true;ready=true;}
     if(url==='/api/enrich')data={brief:'Plano 1: A luz aparece. Plano 2: A personagem reage.'};
     if(url==='/api/storyboard')data={shots:Array.from({length:body.count},(_,i)=>({action:'Ação '+i,camera:'Plano geral',motion:'Movimento',sound:'Vento',size:'Plano geral'}))};
     if(url==='/api/refine-images')data={prompt:body.text};
@@ -25,8 +24,7 @@ const dom=new JSDOM(html,{url:'http://127.0.0.1:8765/',runScripts:'dangerously',
 const w=dom.window,d=w.document,$=id=>d.getElementById(id);
 const tick=()=>new Promise(r=>setTimeout(r,30));
 (async()=>{
- await tick();assert.equal($('aiAction').textContent,'Instalar Ollama');
- $('aiAction').click();await tick();assert.equal($('aiAction').textContent,'Baixar Qwen3 4B');
+ await tick();assert.equal($('aiAction').textContent,'Configurar IA local');
  $('aiAction').click();await tick();assert($('aiState').textContent.includes('pronto'));
  $('title').value='Teste';$('concept').value='Luz azul atravessa a praça.';
  $('next').click();await tick();assert.equal(w.DF.getProject().shots.length,5);
@@ -43,7 +41,7 @@ const tick=()=>new Promise(r=>setTimeout(r,30));
  assert(requests.includes('/api/translate'));
  $('refineImages').click();await tick();assert.equal($('restoreImages').hidden,false);
  $('restoreImages').click();$('sendVideo').click();await tick();assert.equal(w.DF.getProject().shots.length,4);
- assert(requests.includes('/api/setup/runtime')&&requests.includes('/api/ollama/pull'));
+ assert.equal(requests.filter(r=>r==='/api/setup/configure').length,1);
  assert(!html.toLowerCase().includes('comfyui'));
  assert.equal(errors.length,0,errors.join('\n'));
  console.log('Instalação simulada, storyboard automático, edição e prompts de imagem verificados.');
