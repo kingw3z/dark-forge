@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const context={window:{},document:{getElementById:()=>null},console,Date,Map,Set,Number,String,Array,JSON,RegExp};
+vm.runInNewContext(fs.readFileSync('work/prompt.js','utf8'),context);
+const api=context.window.DFExport;
+const prompt='Create an animated sequence.\n\nFORMAT: 16:9 | Target duration: 8 seconds.\n\nCHARACTERS: Goku and Saitama.\n\nTIMED STORYBOARD:\n\nSHOT 01 | 0–4s\nAction: Goku looks around.\n\nSHOT 02 | 4–8s\nAction: Saitama turns.\n\nAVOID: Identity drift.';
+const shots=api.shotPrompts(prompt);
+assert.equal(shots.length,2);
+assert(shots[0].includes('Goku looks around')&&!shots[0].includes('Saitama turns'));
+assert(shots[1].includes('Saitama turns')&&!shots[1].includes('Goku looks around'));
+assert(shots[0].includes('Target duration: 4 seconds')&&shots[1].includes('AVOID:'));
+assert(!shots[0].includes('TIMED STORYBOARD:'));
+console.log('Prompts individuais preservam contexto e duração sem incluir outros planos.');

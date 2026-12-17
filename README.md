@@ -27,7 +27,9 @@ O build gera o executável e o ZIP em `outputs`. O processo de assinatura exige 
 
 O aplicativo consulta a versão pública mais recente em GitHub ao abrir e baixa versões novas em segundo plano. A instalação pede confirmação para reiniciar. O manifesto deve ter assinatura válida da chave pública incluída no aplicativo, e o executável deve corresponder ao SHA-256 e tamanho assinados.
 
-Para publicar uma versão, atualize a versão e os caminhos em `work/updater.py` e `work/build-release.py`. Gere o build no Windows e publique os três arquivos de `work/release-assets-34` como assets da release 3.5. A chave privada fica protegida por DPAPI no perfil Windows do responsável. Guarde uma cópia segura e planeje a rotação da chave antes de trocar de conta ou computador.
+Para publicar uma versão, atualize a versão em `work/updater.py` e os caminhos em `work/build-release.py`. Gere e assine o build no Windows. A chave privada fica protegida por DPAPI no perfil Windows do responsável e nunca deve entrar no repositório.
+
+O fluxo de publicação usa GitHub Actions. A partir da raiz, execute `python work/prepare-publish.py --assets work/release-assets-35 --target SHA_COMPLETO_DE_MAIN`. Envie somente `.release-payload` em uma branch chamada `release-payload-3.5.0`, com a mensagem de commit `Stage signed release 3.5.0`. O fluxo verifica a assinatura e o hash e publica a release no commit indicado. Use a versão e o diretório correspondentes ao novo build. Depois da publicação, remova a branch temporária.
 
 ## Testes
 
@@ -36,6 +38,8 @@ python work/qa-runtime.py
 python work/qa-setup.py
 python work/qa-updater.py
 python work/qa-story-quality.py
+python work/qa-prompt-quality.py
+node work/qa-shot-prompts.cjs
 npm install --prefix work/qa-dom jsdom
 node work/qa-studio.cjs
 node work/qa-connections.cjs
