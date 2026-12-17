@@ -1,0 +1,43 @@
+# Dark Forge
+
+Estúdio local de pré-produção para criar storyboards editáveis e prompts em inglês para animação. O aplicativo usa Ollama com Qwen3 4B para transformar conceitos em planos. A aba de prompts de imagem é opcional.
+
+## Windows
+
+Baixe `DarkForge.exe` na seção Releases, abra o arquivo e siga os botões do assistente local. O Ollama portátil e o modelo são baixados sob demanda. Também é possível usar uma instalação existente do Ollama. Não é necessária conta para executar a IA local.
+
+O aplicativo abre a interface no navegador. Escreva o conceito e avance para criar o storyboard. Revise os planos, ajuste a direção e exporte o prompt em TXT, JSON ou pelo diálogo de impressão em PDF.
+
+## Desenvolvimento
+
+Use Windows x64, Python 3.13 e Node.js para os testes de interface.
+
+```powershell
+python -m pip install --target work/build-tools pyinstaller==6.22.3
+python -m pip install --target work/signing-tools cryptography==51.0.1
+python work/build-html.py
+python work/build-release.py
+```
+
+O build gera o executável e o ZIP em `outputs`. O processo de assinatura exige a chave DPAPI do autor da versão. Para compilar sem essa chave, a etapa de assinatura ao final do build falhará, embora o executável já tenha sido criado.
+
+## Atualizações
+
+O aplicativo consulta a versão pública mais recente em GitHub ao abrir e baixa versões novas em segundo plano. A instalação pede confirmação para reiniciar. O manifesto deve ter assinatura válida da chave pública incluída no aplicativo, e o executável deve corresponder ao SHA-256 e tamanho assinados.
+
+Para publicar uma versão, atualize a versão em `work/updater.py`, gere o build no Windows e publique como assets de uma release os três arquivos de `work/release-assets`. A chave privada fica protegida por DPAPI no perfil Windows do responsável. Guarde uma cópia segura e planeje a rotação da chave antes de trocar de conta ou computador.
+
+## Testes
+
+```powershell
+python work/qa-runtime.py
+python work/qa-updater.py
+npm install --prefix work/qa-dom jsdom
+node work/qa-studio.cjs
+```
+
+O teste do atualizador usa a chave DPAPI local para criar uma versão de teste. O teste de interface simula downloads. A geração real exige Ollama e o modelo instalado.
+
+## Privacidade
+
+O texto enviado ao Ollama é processado localmente. A consulta de personagens usa AniList. A tradução alternativa sem Ollama usa MyMemory. Downloads e verificações de atualização acessam os serviços correspondentes.
