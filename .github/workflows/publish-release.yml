@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   publish:
+    if: startsWith(github.event.head_commit.message, 'Stage signed release ')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -46,6 +47,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write(f'version={version}\ntarget={target}\n')
           PY
+          openssl dgst -sha256 -verify work/update-public.pem -signature release-out/dark-forge-update.sig release-out/dark-forge-update.json
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
