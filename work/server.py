@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import webbrowser
 import runtime_setup
 import updater
+import prompt_quality
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 TOKEN = secrets.token_urlsafe(32)
@@ -321,7 +322,7 @@ def validate_shots(shots, count, project):
 
 def generate(kind, project, count):
     if kind == "prompt":
-        return {"prompt": technical_prompt(project)}
+        return {"prompt": technical_prompt(project), "warnings": prompt_quality.review(project)}
     if kind != "storyboard":
         raise ValueError("Tipo de geração desconhecido.")
     direction = read_direction(project.get("enriched") if project.get("enrichEnabled") is not False else "", count)
@@ -368,8 +369,9 @@ def technical_prompt(project):
         fields.append(value.strip())
         return lambda: english[index]
 
-    concept = field(project.get("concept"))
-    story = field(project.get("script"))
+    include_context = project.get("includeContext") is True
+    concept = field(project.get("concept") if include_context else "")
+    story = field(project.get("script") if include_context else "")
     style = field(project.get("style"), "Maintain a consistent visual style.")
     setting = field(project.get("setting"), "Maintain a consistent environment.")
     geography = field(project.get("geography"), "Preserve screen direction and spatial relationships.")
@@ -378,7 +380,7 @@ def technical_prompt(project):
     custom = field(project.get("custom"))
     enriched = project.get("enriched") if project.get("enrichEnabled") is not False else ""
     continuity_match = re.search(r"(?ms)^Continuidade:\s*(.+)\Z", enriched or "")
-    creative = field(continuity_match.group(1) if continuity_match else (enriched if enriched and not read_direction(enriched, len(project.get("shots", []))) else ""))
+    creative = field(continuity_match.group(1) if continuity_match else "")
     characters = []
     for character in project.get("characters", []):
         characters.append((character.get("name") or "Unnamed character", character.get("source") or "",
@@ -392,15 +394,17 @@ def technical_prompt(project):
             field(shot.get("action"), "Hold the established scene."),
             field(shot.get("motion"), "Preserve continuity."),
             field(shot.get("sound"), "Follow the audio direction."), (shot.get("ref") or {}).get("name", "")))
+    protected, restore = prompt_quality.protect_names(fields, [c.get("name") for c in project.get("characters", [])])
     english = []
-    for i in range(0, len(fields), 24):
-        batch = fields[i:i+24]
+    for i in range(0, len(protected), 24):
+        batch = protected[i:i+24]
         result = translate_fields(batch).get("fields")
         if not isinstance(result, list) or len(result) != len(batch) or any(not isinstance(v, str) or not v.strip() for v in result):
             raise ValueError("A tradução local retornou campos incompletos. Tente novamente.")
         english.extend(result)
+    english = restore(english)
     lines = [
-        "Create a coherent animated sequence. Follow the timed storyboard in order. Keep character identity, screen direction, lighting and environment consistent across cuts. Make each action readable through clear poses, anticipation, movement and reaction when specified.",
+        "Create a coherent animated sequence. Follow the timed storyboard in order. Each shot describes only its own visible moment. Keep character identity, screen direction, lighting and environment consistent across cuts. Use clear poses, anticipation, movement and reaction when specified. Keep action non-graphic.",
         "TITLE: " + str(project.get("title") or "Untitled"),
         "FORMAT: " + str(project.get("aspect") or "16:9") + " | Target duration: " + str(project.get("duration") or "") + " seconds.",
         "VISUAL STYLE: " + style(), "SETTING: " + setting(), "SCREEN GEOGRAPHY: " + geography()
@@ -408,7 +412,7 @@ def technical_prompt(project):
     if concept(): lines.append("CONCEPT: " + concept())
     if story(): lines.append("STORY: " + story())
     if creative(): lines.append("CREATIVE DIRECTION: " + creative())
-    if characters: lines.append("CHARACTERS:")
+    if characters: lines.append("CHARACTERS: Use the supplied visual references to preserve each character's face, hair, outfit, proportions and colors. Attach the reference images separately in the generation service.")
     for name, source, appearance, voice, continuity, refs in characters:
         lines.append(" | ".join(v for v in [name, source, "Appearance: " + appearance(),
             "Performance: " + voice() if voice() else "", "Continuity: " + continuity() if continuity() else "",
@@ -442,7 +446,7 @@ def translate_fields(fields):
     schema = obj({"english": {"type": "array", "items": {"type": "string"},
                               "minItems": len(fields), "maxItems": len(fields)}})
     result = call_model(schema, [
-        {"role": "system", "content": "You are a Portuguese to English translator. Translate every input sentence into English. Example input: 'A janela está aberta.' Example output: {\"english\":[\"The window is open.\"]}. Output only JSON with the key english. Never copy Portuguese sentences into the output. Preserve names, order and empty strings."},
+        {"role": "system", "content": "You are a Portuguese to English translator. Translate every input sentence into English. Example input: 'A janela está aberta.' Example output: {\"english\":[\"The window is open.\"]}. Output only JSON with the key english. Preserve names, order and empty strings. Copy any DFNAME followed by four digits exactly, without changes."},
         {"role": "user", "content": "Translate these Portuguese sentences to English: " + json.dumps(fields, ensure_ascii=False)}
     ])
     return {"fields": result.get("english")}

@@ -80,7 +80,8 @@
     try{
       const r=await fetch('/api/prompt',{method:'POST',headers:{'Content-Type':'application/json','X-Dark-Forge':document.querySelector('meta[name="df-token"]')?.content||''},body:JSON.stringify({project:p})});
       const data=await r.json();if(!r.ok||typeof data.prompt!=='string'||!data.prompt.trim())throw Error(data.error||'Resposta inválida.');
-      window.DFExport.acceptPrompt(p,data.prompt);status.textContent='Prompt gerado com IA. Revise e edite antes de exportar.';
+      window.DFExport.acceptPrompt(p,data.prompt);
+      status.textContent=data.warnings?.length ? 'Revise o storyboard: '+data.warnings.join(' ') : 'Prompt gerado com IA. Revise e edite antes de exportar.';
     }catch(e){status.textContent='Falha na geração com IA. '+e.message;}
     finally{aiPrompt.disabled=false;}
   };

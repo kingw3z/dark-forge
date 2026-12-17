@@ -27,7 +27,7 @@ O build gera o executável e o ZIP em `outputs`. O processo de assinatura exige 
 
 O aplicativo consulta a versão pública mais recente em GitHub ao abrir e baixa versões novas em segundo plano. A instalação pede confirmação para reiniciar. O manifesto deve ter assinatura válida da chave pública incluída no aplicativo, e o executável deve corresponder ao SHA-256 e tamanho assinados.
 
-Para publicar uma versão, atualize a versão e os caminhos em `work/updater.py` e `work/build-release.py`. Gere o build no Windows e publique os três arquivos de `work/release-assets-34` como assets da release 3.4. A chave privada fica protegida por DPAPI no perfil Windows do responsável. Guarde uma cópia segura e planeje a rotação da chave antes de trocar de conta ou computador.
+Para publicar uma versão, atualize a versão e os caminhos em `work/updater.py` e `work/build-release.py`. Gere o build no Windows e publique os três arquivos de `work/release-assets-34` como assets da release 3.5. A chave privada fica protegida por DPAPI no perfil Windows do responsável. Guarde uma cópia segura e planeje a rotação da chave antes de trocar de conta ou computador.
 
 ## Testes
 
@@ -47,3 +47,7 @@ Com o serviço disponível, `python work/qa-live-story.py` verifica uma sequênc
 ## Privacidade
 
 O texto enviado ao Ollama é processado localmente. A consulta de personagens usa AniList. A tradução alternativa sem Ollama usa MyMemory somente quando autorizada em Modelos e conexões. Downloads e verificações de atualização acessam os serviços correspondentes.
+
+## Prompt por plano
+
+Na etapa de entrega, copie um plano individual com sua direção visual. O conceito e o roteiro completos entram apenas quando a opção correspondente está marcada. Os nomes dos personagens são preservados durante a tradução. Anexe as referências no serviço de geração e revise os avisos de repetição e tempo. A aceitação depende das regras do serviço.

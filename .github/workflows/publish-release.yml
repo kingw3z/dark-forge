@@ -1,0 +1,60 @@
+name: Publish signed Dark Forge release
+
+on:
+  push:
+    branches:
+      - 'release-payload-*'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release payload
+        id: payload
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+          root = pathlib.Path('.release-payload')
+          info = json.loads((root / 'release.json').read_text())
+          version, target = info['version'], info['target']
+          assert re.fullmatch(r'\d{1,5}\.\d{1,5}\.\d{1,5}', version)
+          assert re.fullmatch(r'[0-9a-f]{40}', target)
+          assert os.environ['GITHUB_REF_NAME'] == 'release-payload-' + version
+          main = subprocess.check_output(['git', 'rev-parse', 'origin/main'], text=True).strip()
+          assert target == main, 'Release target must be the current main commit'
+          out = pathlib.Path('release-out')
+          out.mkdir()
+          exe = out / 'DarkForge.exe'
+          with exe.open('wb') as dest:
+              for part in sorted(root.glob('part-*')):
+                  dest.write(part.read_bytes())
+          manifest = (root / 'dark-forge-update.json').read_bytes()
+          data = json.loads(manifest)
+          assert data['version'] == version and data['filename'] == exe.name
+          assert exe.read_bytes()[:2] == b'MZ' and exe.stat().st_size == data['size']
+          assert hashlib.sha256(exe.read_bytes()).hexdigest() == data['sha256']
+          for name in ('dark-forge-update.json', 'dark-forge-update.sig'):
+              (out / name).write_bytes((root / name).read_bytes())
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'version={version}\ntarget={target}\n')
+          PY
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ steps.payload.outputs.version }}
+          TARGET: ${{ steps.payload.outputs.target }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.'
+            exit 1
+          fi
+          gh release create "v$VERSION" release-out/DarkForge.exe release-out/dark-forge-update.json release-out/dark-forge-update.sig --target "$TARGET" --title "Dark Forge $VERSION" --notes "Prompts por plano, revisão de repetição e preservação de nomes na tradução."

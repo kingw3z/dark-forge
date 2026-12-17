@@ -4,12 +4,12 @@ import sys
 import zipfile
 
 root = Path.cwd()
-stage = root / "work" / "release-34"
+stage = root / "work" / "release-35"
 stage.mkdir(exist_ok=True)
-shutil.copyfile(root / "outputs" / "Dark_Forge_3_4.html", stage / "Dark_Forge.html")
-for name in ("server.py", "runtime_setup.py", "updater.py", "update-public.pem"):
+shutil.copyfile(root / "outputs" / "Dark_Forge_3_5.html", stage / "Dark_Forge.html")
+for name in ("server.py", "runtime_setup.py", "updater.py", "prompt_quality.py", "update-public.pem"):
     shutil.copyfile(root / "work" / name, stage / name)
-readme = """DARK FORGE 3.4
+readme = """DARK FORGE 3.5
 
 1. Extraia todos os arquivos do ZIP.
 2. Abra DarkForge.exe. A interface abre no navegador.
@@ -43,15 +43,15 @@ PyInstaller.__main__.run([
     "--add-data", str(stage / "update-public.pem") + ";.",
     "--paths", str(root / "work" / "signing-tools"),
     "--paths", str(stage), "--distpath", str(root / "work" / "dist"),
-    "--workpath", str(root / "work" / "pyinstaller-build-34"),
+    "--workpath", str(root / "work" / "pyinstaller-build-35"),
     "--specpath", str(root / "work" / "spec"), "--noconfirm"
 ])
 shutil.copyfile(root / "work" / "dist" / "DarkForge.exe", stage / "DarkForge.exe")
-with zipfile.ZipFile(root / "outputs" / "Dark_Forge_3_4_PC.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+with zipfile.ZipFile(root / "outputs" / "Dark_Forge_3_5_PC.zip", "w", zipfile.ZIP_DEFLATED) as archive:
     for name in ("DarkForge.exe", "LEIA-ME.txt"):
         archive.write(stage / name, name)
 print("Pacote criado.")
 sys.path.insert(0, str(root / "work"))
 from release_sign import sign
-sign(stage / "DarkForge.exe", "3.4.0", root / "work" / "release-assets-34")
-shutil.copyfile(stage / "DarkForge.exe", root / "work" / "release-assets-34" / "DarkForge.exe")
+sign(stage / "DarkForge.exe", "3.5.0", root / "work" / "release-assets-35")
+shutil.copyfile(stage / "DarkForge.exe", root / "work" / "release-assets-35" / "DarkForge.exe")
