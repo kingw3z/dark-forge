@@ -5,7 +5,7 @@ work/qa-dom/
 work/dist/
 work/pyinstaller-build*/
 work/release-*/
-work/release-assets/
+work/release-assets*/
 work/spec/
 __pycache__/
 *.pyc

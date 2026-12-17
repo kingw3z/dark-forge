@@ -1,5 +1,8 @@
 """Local Dark Forge server. Python 3 standard library only."""
 import json
+from difflib import SequenceMatcher
+import re
+import unicodedata
 import os
 from pathlib import Path
 import secrets
@@ -83,10 +86,10 @@ def pull_ollama(model):
     finally:
         PULL_LOCK.release()
 
-def request_json(url, body, headers):
+def request_json(url, body, headers, timeout=180):
     req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=180) as response:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
         raise ValueError(f"Serviço de IA respondeu HTTP {error.code}. Confira a chave, o modelo e a cota.") from error
@@ -96,48 +99,203 @@ def request_json(url, body, headers):
 def obj(properties):
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
+def project_context(project):
+    context = {k: project.get(k) for k in ("title", "concept", "script", "enriched", "setting", "style",
+        "aspect", "duration", "geography", "audio", "avoid", "custom")}
+    context["characters"] = [{k: c.get(k) for k in ("name", "source", "appearance", "voice", "continuity")}
+                             for c in project.get("characters", []) if isinstance(c, dict)]
+    if project.get("enrichEnabled") is False:
+        context["enriched"] = ""
+    return context
+
+def source_clauses(source):
+    """Provide literal, ordered choices so the model cannot invent source citations."""
+    source = str(source).strip()
+    parts = re.split(r"(?<=[.!?;])\s+|,\s+|\s+e\s+(?=(?:lança|dispara|freia|responde|atinge|acerta|ataca|recua|avança|corre|salta|explode)\b)", source, flags=re.I)
+    clauses = []
+    for part in parts:
+        words = part.split()
+        for start in range(0, len(words), 35):
+            clause = " ".join(words[start:start+35]).strip()
+            if clause:
+                clauses.append(clause)
+    if not clauses and source:
+        clauses = [source]
+    if len(clauses) > 100:
+        clauses = [" ".join(clauses[i * len(clauses) // 100:(i + 1) * len(clauses) // 100]) for i in range(100)]
+    return clauses
+
+def protect_sequence(plans, slots, project):
+    """Keep later plot beats out of earlier staging and use only supplied locations."""
+    ignored = set("uma umas uns com para pela pelo pelos pelas dos das que entre nos nas por seu sua mais depois cena plano planos luta personagens movimento movimentos mundo mundos".split())
+    ignored.update(normalize_action(c.get("name", "")) for c in project.get("characters", []) if isinstance(c, dict))
+    def terms(text):
+        return {w for w in normalize_action(text).split() if len(w) >= 4 and w not in ignored}
+    supplied = normalize_action(" ".join(str(project.get(k) or "") for k in ("concept", "script", "setting")))
+    added_events = set(normalize_action("portal portais recebe recebido recebendo bloqueia bloqueado destrói destruído explode explosão transforma transformação morre morte atinge atingido").split()) - set(supplied.split())
+    invented_places = set(normalize_action("praia cidade planeta reino torre ilha floresta caverna laboratório interno interna exterior externo externa").split()) - set(supplied.split())
+    safe_staging = [
+        "Estabelecer as posições e silhuetas. Preparar a ação com poses legíveis.",
+        "Desenvolver a ação do trecho com poses claras e movimento contínuo.",
+        "Mostrar a ação e a reação em momentos distintos, preservando a direção de tela.",
+        "Acompanhar o movimento até sua conclusão, mantendo a geografia.",
+        "Sustentar o resultado por um instante, preservando a continuidade."
+    ]
+    seen = set()
+    result = []
+    for i, plan in enumerate(plans):
+        seen.update(terms(slots[i]["source"]))
+        future = set().union(*(terms(s["source"]) for s in slots[i+1:])) if i+1 < len(slots) else set()
+        future -= seen
+        p = dict(plan)
+        stage_text = normalize_action(p["staging"])
+        unrequested_hit = "impacto" in stage_text and re.search(r"(?:reacao|reage|recebe) (?:de |ao |o )?\w+ (?:ao |o )?impacto", stage_text) and "impacto" not in supplied
+        if terms(p["staging"]) & (future | added_events | invented_places) or unrequested_hit:
+            p["staging"] = safe_staging[min(4, i * 5 // len(plans))]
+        if terms(p["camera"]) & (future | added_events | invented_places):
+            p["camera"] = "Enquadrar a ação do trecho, mantendo a direção de tela e a silhueta legível."
+        if terms(p["transition"]) & (future | added_events | invented_places):
+            p["transition"] = "Corte mantendo a direção de tela."
+        location = normalize_action(p["location"])
+        if not location or (" " + location + " ") not in (" " + supplied + " ") or terms(p["location"]) & future:
+            setting = str(project.get("setting") or "")
+            p["location"] = setting if setting and not terms(setting) & future else "Ambiente definido no trecho do roteiro"
+        result.append(p)
+    return result
+
+def enrich_concept(project, count=5):
+    source = project.get("script") or project.get("concept") or ""
+    clauses = source_clauses(source)
+    if not clauses:
+        raise ValueError("Informe o conceito ou roteiro.")
+    # The source determines chronology. The model stages these moments in order.
+    def slot_source(i):
+        if len(clauses) <= count:
+            index = min(len(clauses)-1, i * len(clauses) // count)
+            clause = clauses[index]
+            if index and re.match(r"^(lança|dispara|freia|responde|atinge|acerta|ataca|recua|avança|corre|salta|explode)\b", clause, re.I):
+                names = [str(c.get("name", "")).strip() for c in project.get("characters", []) if isinstance(c, dict)]
+                previous = [name for name in names if name and normalize_action(clauses[index-1]).startswith(normalize_action(name) + " ")]
+                if previous:
+                    clause = previous[0] + " " + clause
+            return clause
+        return " ".join(clauses[i * len(clauses) // count:(i + 1) * len(clauses) // count])
+    slots = [{"plan": i + 1, "source": slot_source(i),
+              "phase": "estabelecer" if i == 0 else "concluir" if i == count-1 else "desenvolver"}
+             for i in range(count)]
+    beat_fields = {k: {"type": "string"} for k in ("staging", "location", "transition", "camera", "sound")}
+    beat_fields["size"] = {"type": "string", "enum": ["Plano geral", "Plano médio", "Close-up", "Plano detalhe", "POV", "Outro"]}
+    beat = obj(beat_fields)
+    schema = obj({"plans": obj({f"p{i+1}": beat for i in range(count)}), "continuity": {"type": "string"}})
+    instruction = (
+        "Você é diretor de animação. Os planos já têm uma ordem fixa e um trecho do roteiro atribuído. "
+        "Para cada plano p1, p2 e assim por diante, descreva em staging a encenação visual desse trecho: "
+        "poses, antecipação, movimento ou reação legíveis. Se dois planos usam o mesmo trecho, mostre "
+        "momentos complementares, como preparação e execução. Não mude a ordem nem antecipe eventos de outros planos. "
+        "Em location use o ambiente fornecido pelo autor. Em transition descreva o corte ou continuidade de tela. "
+        "Em camera descreva enquadramento, posição e movimento da câmera. Em size escolha o tipo de plano "
+        "compatível com a câmera. Em sound descreva os sons da ação conforme a direção de áudio. "
+        "Não invente portais, cidades, poderes, falas ou cores. Preserve as identidades e o estilo. "
+        "Em continuity resuma as restrições visuais e sonoras do autor. Escreva em português e retorne JSON."
+    )
+    context = project_context(project)
+    context.pop("enriched", None)
+    context["ordered_slots"] = slots
+    feedback = ""
+    for _ in range(3):
+        result = call_model(schema, [
+            {"role": "system", "content": instruction + "\nEsquema JSON\n" + json.dumps(schema) + feedback},
+            {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
+        ], quality=True, thinking=False)
+        plans = result.get("plans")
+        beats = [plans.get(f"p{i+1}") for i in range(count)] if isinstance(plans, dict) else []
+        if len(beats) == count and all(isinstance(b, dict) and all(isinstance(b.get(k), str) and b[k].strip()
+            for k in ("staging", "location", "transition", "camera", "sound", "size")) for b in beats) and isinstance(result.get("continuity"), str) and result["continuity"].strip():
+            beats = protect_sequence(beats, slots, project)
+            lines = [f"Plano {i}: {slot['source']}\nBase: {slot['source']}\nEncenação: {b['staging']}\nLocal: {b['location']}\nCâmera: {b['camera']}\nTipo: {b['size']}\nSom: {b['sound']}\nTransição: {b['transition']}"
+                     for i, (slot, b) in enumerate(zip(slots, beats), 1)]
+            constraints = [str(project[k]).strip() for k in ("geography", "style", "audio", "avoid") if project.get(k)]
+            continuity = " ".join(constraints) or "Manter identidade, direção de tela e continuidade entre os planos."
+            return {"brief": "\n\n".join(lines) + "\n\nContinuidade: " + continuity}
+        feedback = "\nComplete todos os campos de cada plano e a continuidade."
+    raise ValueError("A IA retornou uma direção incompleta. Tente enriquecer novamente.")
+
+def normalize_action(text):
+    text = unicodedata.normalize("NFKD", text.lower())
+    return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
+
+def read_direction(text, count):
+    """Read the editable numbered direction produced by the enrichment step."""
+    pattern = r"(?ms)^Plano (\d+):\s*(.*?)\nBase:\s*(.*?)\nEncenação:\s*(.*?)\nLocal:\s*(.*?)\nCâmera:\s*(.*?)\nTipo:\s*(.*?)\nSom:\s*(.*?)\nTransição:\s*(.*?)(?=\n\s*\nPlano \d+:|\n\s*\nContinuidade:|\Z)"
+    matches = list(re.finditer(pattern, text or ""))
+    if len(matches) != count or [int(m.group(1)) for m in matches] != list(range(1, count + 1)):
+        return []
+    return [{"event": m.group(2).strip(), "staging": m.group(4).strip(), "location": m.group(5).strip(),
+             "camera": m.group(6).strip(), "size": m.group(7).strip(), "sound": m.group(8).strip(), "transition": m.group(9).strip()}
+            for m in matches]
+
+def validate_shots(shots, count, project):
+    if not isinstance(shots, list) or len(shots) != count:
+        raise ValueError("A quantidade de planos não corresponde ao pedido.")
+    previous = []
+    for shot in shots:
+        if not isinstance(shot, dict) or any(not isinstance(shot.get(k), str) or not shot[k].strip()
+                for k in ("action", "camera", "motion", "sound", "size")):
+            raise ValueError("Há planos com campos vazios.")
+        if shot["size"] not in ("Plano geral", "Plano médio", "Close-up", "Plano detalhe", "POV", "Outro"):
+            raise ValueError("Tipo de plano inválido.")
+        action = normalize_action(shot["action"])
+        words = set(action.split())
+        if len(action.split()) < 5 and len(normalize_action(shot["motion"]).split()) < 5:
+            raise ValueError("Uma ação está curta demais para orientar a cena.")
+        if len(normalize_action(shot["camera"]).split()) < 3:
+            raise ValueError("Uma câmera está genérica demais. Descreva enquadramento e composição.")
+        motion = normalize_action(shot["motion"])
+        for old, old_words, old_motion in previous:
+            overlap = len(words & old_words) / max(1, len(words | old_words))
+            if (SequenceMatcher(None, action, old).ratio() > 0.78 or overlap > 0.72) and SequenceMatcher(None, motion, old_motion).ratio() > 0.75:
+                raise ValueError("Dois planos repetem a mesma ação. Cada plano deve avançar a história.")
+        previous.append((action, words, motion))
+
 def generate(kind, project, count):
     if kind == "prompt":
         return {"prompt": technical_prompt(project)}
-    if kind == "storyboard":
-        shot_fields = {k: {"type": "string"} for k in ["action", "camera", "motion", "sound"]}
-        shot_fields["size"] = {"type": "string", "enum": ["Plano geral", "Plano médio", "Close-up", "Plano detalhe", "POV", "Outro"]}
-        shot = obj(shot_fields)
-        schema = obj({"shots": {"type": "array", "items": shot}})
-        instruction = (
-            f"Crie exatamente {count} quadros em português para o conceito fornecido. "
-            "Construa uma sequência causal com início, desenvolvimento e desfecho. "
-            "Cada quadro é um plano de animação com ação visível específica, câmera e composição, "
-            "movimento e ritmo, som e tipo de plano. Preserve personagens, posições, estilo e cenário. "
-            "Faça a câmera e o tipo de plano concordarem. Distribua as ações pela duração total. "
-            "Se não houver direção de som, use 'Não especificado'. "
-            "Use exatamente um dos nomes de plano do esquema no campo size. "
-            "Não invente fatos que contradigam o roteiro. Retorne somente JSON conforme o esquema."
-        )
-    else:
-        schema = obj({"prompt": {"type": "string"}})
-        instruction = (
-            "Escreva um prompt técnico em inglês para Kling 4.5 a partir do projeto. "
-            "Preserve todas as escolhas do autor, nomes, tempos e referências. Organize estilo, "
-            "personagens, cenário, geografia, planos cronológicos com câmera, ação, movimento e som, "
-            "e restrições. Use direção concreta e evite detalhes contraditórios. "
-            "Não afirme que as imagens foram analisadas. Retorne JSON com a chave prompt."
-        )
-    # Reference filenames are sufficient. Never send browser IDs or image data.
-    context = {k: project.get(k) for k in ("title", "concept", "script", "setting", "style", "aspect", "duration", "geography", "audio", "avoid", "custom")}
-    context["characters"] = [{k: c.get(k) for k in ("name", "source", "appearance", "voice", "continuity")} for c in project.get("characters", [])]
-    for target, source in zip(context["characters"], project.get("characters", [])):
-        target["references"] = [r.get("name") for r in source.get("refs", []) if isinstance(r, dict)]
-    if kind == "prompt":
-        context["shots"] = [{k: s.get(k) for k in ("start", "end", "size", "action", "camera", "motion", "sound")} for s in project.get("shots", [])]
-        for target, source in zip(context["shots"], project.get("shots", [])):
-            target["reference"] = (source.get("ref") or {}).get("name")
-    messages = [
-        {"role": "system", "content": instruction + "\nEsquema JSON\n" + json.dumps(schema)},
-        {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
-    ]
-    return call_model(schema, messages)
-
+    if kind != "storyboard":
+        raise ValueError("Tipo de geração desconhecido.")
+    direction = read_direction(project.get("enriched") if project.get("enrichEnabled") is not False else "", count)
+    if direction:
+        shots = [{"action": b["event"] + " | Local: " + b["location"], "camera": b["camera"],
+                  "size": b["size"], "motion": b["staging"] + " | Transição: " + b["transition"], "sound": b["sound"]}
+                 for b in direction]
+        validate_shots(shots, count, project)
+        return {"shots": shots}
+    shot_fields = {k: {"type": "string"} for k in ["action", "camera", "motion", "sound"]}
+    shot_fields["size"] = {"type": "string", "enum": ["Plano geral", "Plano médio", "Close-up", "Plano detalhe", "POV", "Outro"]}
+    schema = obj({"shots": {"type": "array", "items": obj(shot_fields), "minItems": count, "maxItems": count}})
+    instruction = (
+        f"Crie exatamente {count} planos consecutivos em português. Use a direção enriquecida quando presente. "
+        "Se houver planos numerados na direção, o plano i deve executar apenas o evento i, no local i. "
+        "Distribua os acontecimentos entre os planos e preserve a ordem e as escolhas do autor. "
+        "Cada action descreve somente o acontecimento visível daquele plano, com sujeitos e mudanças concretas. "
+        "Nunca copie o conceito inteiro nem repita a ação de outro plano. "
+        "Indique posições de tela, direção de movimento e transições entre locais quando relevantes. "
+        "A câmera deve concordar com size e enquadrar a ação descrita. Motion descreve o movimento e ritmo "
+        "daquele plano. Sound segue o áudio do autor ou usa 'Não especificado'. "
+        "Preserve identidade e estilo, evite eventos contraditórios e retorne apenas JSON conforme o esquema."
+    )
+    context = project_context(project)
+    feedback = ""
+    for attempt in range(3):
+        result = call_model(schema, [
+            {"role": "system", "content": instruction + "\nEsquema JSON\n" + json.dumps(schema) + feedback},
+            {"role": "user", "content": json.dumps(context, ensure_ascii=False)}
+        ], quality=True, thinking=False)
+        try:
+            validate_shots(result.get("shots"), count, project)
+            return result
+        except ValueError as error:
+            feedback = "\nA tentativa anterior falhou na verificação: " + str(error) + " Reescreva todos os planos."
+    raise ValueError("A IA não produziu planos distintos após três tentativas. Revise a direção e tente novamente.")
 def technical_prompt(project):
     """Translate creative fields in batches and assemble a timed, editable prompt."""
     fields = []
@@ -156,6 +314,9 @@ def technical_prompt(project):
     audio = field(project.get("audio"), "Use only explicitly specified sounds.")
     avoid = field(project.get("avoid"), "Avoid identity drift, unintended text, logos and contradictory geography.")
     custom = field(project.get("custom"))
+    enriched = project.get("enriched") if project.get("enrichEnabled") is not False else ""
+    continuity_match = re.search(r"(?ms)^Continuidade:\s*(.+)\Z", enriched or "")
+    creative = field(continuity_match.group(1) if continuity_match else (enriched if enriched and not read_direction(enriched, len(project.get("shots", []))) else ""))
     characters = []
     for character in project.get("characters", []):
         characters.append((character.get("name") or "Unnamed character", character.get("source") or "",
@@ -184,6 +345,7 @@ def technical_prompt(project):
     ]
     if concept(): lines.append("CONCEPT: " + concept())
     if story(): lines.append("STORY: " + story())
+    if creative(): lines.append("CREATIVE DIRECTION: " + creative())
     if characters: lines.append("CHARACTERS:")
     for name, source, appearance, voice, continuity, refs in characters:
         lines.append(" | ".join(v for v in [name, source, "Appearance: " + appearance(),
@@ -223,15 +385,15 @@ def translate_fields(fields):
     ])
     return {"fields": result.get("english")}
 
-def call_model(schema, messages):
+def call_model(schema, messages, quality=False, thinking=None):
     if PROVIDER == "ollama":
         options = {
             "model": MODEL, "messages": messages, "stream": False, "format": schema,
-            "options": {"temperature": 0.5, "num_ctx": 8192}
+            "options": {"temperature": 0.25 if quality else 0.5, "num_ctx": 8192}
         }
         if MODEL.startswith("qwen3:"):
-            options["think"] = False
-        result = request_json("http://127.0.0.1:11434/api/chat", options, {"Content-Type": "application/json"})
+            options["think"] = bool(quality if thinking is None else thinking)
+        result = request_json("http://127.0.0.1:11434/api/chat", options, {"Content-Type": "application/json"}, timeout=600 if quality else 180)
         content = result["message"]["content"]
     else:
         raise ValueError("Configure o Ollama no aplicativo.")
@@ -275,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host() or self.headers.get("Origin") != origin or not secrets.compare_digest(self.headers.get("X-Dark-Forge", ""), TOKEN):
             self.reply(403, {"error": "Acesso recusado."})
             return
-        if self.path not in ("/api/storyboard", "/api/prompt", "/api/refine-images", "/api/translate", "/api/ollama/pull", "/api/setup/start", "/api/setup/runtime", "/api/setup/exit", "/api/update/check", "/api/update/install"):
+        if self.path not in ("/api/storyboard", "/api/enrich", "/api/prompt", "/api/refine-images", "/api/translate", "/api/ollama/pull", "/api/setup/start", "/api/setup/runtime", "/api/setup/exit", "/api/update/check", "/api/update/install"):
             self.reply(404, {"error": "Rota desconhecida."})
             return
         try:
@@ -283,6 +445,13 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 250000:
                 raise ValueError("Projeto muito grande ou vazio.")
             data = json.loads(self.rfile.read(length))
+            if self.path == "/api/enrich":
+                project = data.get("project")
+                count = int(data.get("count", 5))
+                if not isinstance(project, dict) or not (project.get("concept") or project.get("script")) or not 1 <= count <= 12:
+                    raise ValueError("Informe um conceito e uma quantidade válida de planos.")
+                self.reply(200, enrich_concept(project, count))
+                return
             if self.path == "/api/update/check":
                 updater.check_async()
                 self.reply(202, {"status": "Verificando"})

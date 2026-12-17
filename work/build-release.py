@@ -4,18 +4,19 @@ import sys
 import zipfile
 
 root = Path.cwd()
-stage = root / "work" / "release-32"
+stage = root / "work" / "release-33"
 stage.mkdir(exist_ok=True)
-shutil.copyfile(root / "outputs" / "Dark_Forge_3_2.html", stage / "Dark_Forge.html")
+shutil.copyfile(root / "outputs" / "Dark_Forge_3_3.html", stage / "Dark_Forge.html")
 for name in ("server.py", "runtime_setup.py", "updater.py", "update-public.pem"):
     shutil.copyfile(root / "work" / name, stage / name)
-readme = """DARK FORGE 3.2
+readme = """DARK FORGE 3.3
 
 1. Extraia todos os arquivos do ZIP.
 2. Abra DarkForge.exe. A interface abre no navegador.
 3. Se o assistente local não estiver pronto, clique em Instalar Ollama
    e depois em Baixar Qwen3 4B. Os downloads exigem internet e espaço livre.
-4. Escreva o conceito e avance. A IA cria o storyboard automaticamente.
+4. Escreva o conceito e avance. A IA enriquece a direção e cria o storyboard.
+   Use Enriquecer com Ollama para revisar a direção antes de avançar.
    Revise cada quadro e gere o prompt em inglês na etapa de entrega.
 5. A aba Imagens de mangá é opcional. Ela produz prompts de texto.
 6. Para encerrar, use Modelos e conexões > Encerrar Dark Forge.
@@ -40,15 +41,15 @@ PyInstaller.__main__.run([
     "--add-data", str(stage / "update-public.pem") + ";.",
     "--paths", str(root / "work" / "signing-tools"),
     "--paths", str(stage), "--distpath", str(root / "work" / "dist"),
-    "--workpath", str(root / "work" / "pyinstaller-build-32"),
+    "--workpath", str(root / "work" / "pyinstaller-build-33"),
     "--specpath", str(root / "work" / "spec"), "--noconfirm"
 ])
 shutil.copyfile(root / "work" / "dist" / "DarkForge.exe", stage / "DarkForge.exe")
-with zipfile.ZipFile(root / "outputs" / "Dark_Forge_3_2_PC.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+with zipfile.ZipFile(root / "outputs" / "Dark_Forge_3_3_PC.zip", "w", zipfile.ZIP_DEFLATED) as archive:
     for name in ("DarkForge.exe", "LEIA-ME.txt"):
         archive.write(stage / name, name)
 print("Pacote criado.")
 sys.path.insert(0, str(root / "work"))
 from release_sign import sign
-sign(stage / "DarkForge.exe", "3.2.0", root / "work" / "release-assets")
-shutil.copyfile(stage / "DarkForge.exe", root / "work" / "release-assets" / "DarkForge.exe")
+sign(stage / "DarkForge.exe", "3.3.0", root / "work" / "release-assets-33")
+shutil.copyfile(stage / "DarkForge.exe", root / "work" / "release-assets-33" / "DarkForge.exe")

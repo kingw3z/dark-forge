@@ -12,7 +12,7 @@
     }
     return Array.from({length:count},(_,i)=>{
       const phase=count===1?1:Math.round(i*4/(count-1));
-      const piece=clauses.length>=count?clauses.slice(Math.floor(i*clauses.length/count),Math.floor((i+1)*clauses.length/count)).join(' '):clauses[Math.min(clauses.length-1,Math.floor(i*clauses.length/count))];
+      const piece=clauses.length>=count?clauses.slice(Math.floor(i*clauses.length/count),Math.floor((i+1)*clauses.length/count)).join(' '):(clauses[i]||'');
       const focus=[
         'Mostrar a situação inicial antes do movimento',
         'Executar a ação principal em sequência visível',
@@ -20,7 +20,7 @@
         'Mostrar a conclusão e suas consequências visíveis',
         'Sustentar o resultado por um instante'
       ][phase];
-      return {action:piece+' '+focus+'.',camera:cameras[phase],motion:['Movimento discreto antes da ação.','Ação contínua, com início e fim legíveis.','Marcar a mudança de ritmo no momento principal.','Acompanhar o movimento até sua conclusão.','Desacelerar e sustentar o último quadro.'][phase],sound:'Usar sons naturais da ação, conforme a direção de áudio do projeto.',size:['Plano geral','Plano médio','Close-up','Plano geral','Plano detalhe'][phase]};
+      return {action:piece||'[Descrever ação específica deste plano: '+focus+']',camera:cameras[phase],motion:['Movimento discreto antes da ação.','Ação contínua, com início e fim legíveis.','Marcar a mudança de ritmo no momento principal.','Acompanhar o movimento até sua conclusão.','Desacelerar e sustentar o último quadro.'][phase],sound:'Seguir a direção de áudio do projeto.',size:['Plano geral','Plano médio','Close-up','Plano geral','Plano detalhe'][phase]};
     });
   }
   function timed(items,duration){
@@ -37,16 +37,18 @@
     }catch(e){}
   }
   async function draft(advance=false){
-    const p=window.DF.getProject(), status=$('draftStatus'),btn=$('draftStoryboard');
+    let p=window.DF.getProject();const status=$('draftStatus'),btn=$('draftStoryboard');
     if(!p.concept&&!p.script){status.textContent='Escreva o conceito ou roteiro primeiro.';return;}
-    if($('draftMode').value==='ai'&&!backend){status.textContent='Configure o Ollama em Modelos e conexões ou escolha o rascunho por regras.';document.querySelector('[data-studio="help"]').click();return;}
     if(!Number.isFinite(p.duration)||p.duration<1||p.duration>3600){status.textContent='Informe uma duração entre 1 e 3600 segundos.';return;}
     if(p.shots.length&&!confirm('Substituir os quadros atuais pelo novo storyboard?'))return;
     const count=Math.min(Number($('draftCount').value)||5,Math.max(1,Math.floor(p.duration)));
     btn.disabled=true;status.textContent='Preparando storyboard…';
     try{
       let items;
-      if($('draftMode').value==='ai'&&backend){
+      if($('draftMode').value==='ai'){
+        status.textContent=p.enrichEnabled?'Enriquecendo a direção e criando o storyboard…':'Criando o storyboard com Ollama…';
+        await window.DFEnrich.ready();
+        p=await window.DFEnrich.ensure(p);
         const r=await fetch('/api/storyboard',{method:'POST',headers:{'Content-Type':'application/json','X-Dark-Forge':document.querySelector('meta[name="df-token"]')?.content||''},body:JSON.stringify({project:p,count})});
         const data=await r.json();if(!r.ok)throw Error(data.error||'Falha na IA.');
         items=data.shots;
@@ -55,8 +57,8 @@
       const sizes=['Plano geral','Plano médio','Close-up','Plano detalhe','POV','Outro'];
       items=items.map(s=>({...s,size:sizes.includes(s.size)?s.size:'Outro'}));
       window.DF.replaceShots(timed(items,p.duration));window.DF.showStage(advance?1:2);
-      status.textContent='Rascunho criado. Revise ações, câmera e tempos.';
-    }catch(e){status.textContent='Não foi possível gerar com IA. '+e.message+' Você pode selecionar o modo por regras.'}
+      status.textContent='Storyboard criado. Revise ações, câmera e tempos.';
+    }catch(e){status.textContent='Não foi possível gerar o storyboard. '+e.message;}
     finally{btn.disabled=false;}
   }
   $('draftStoryboard').onclick=()=>draft();
