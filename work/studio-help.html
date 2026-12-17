@@ -1,0 +1,19 @@
+<section id="mangaPromptStudio" hidden></section>
+<section id="studioHelp" class="main" hidden>
+  <div class="stage-head"><div><div class="eyebrow">Configuração</div><h2>Modelos e conexões</h2><p>Configure o assistente local para criar storyboards a partir do conceito.</p></div></div>
+  <div class="panel"><h3>Ollama e Qwen3</h3>
+    <ol><li>Se necessário, <a href="https://ollama.com/download/windows" target="_blank" rel="noopener">baixe e instale o Ollama para Windows</a>.</li>
+    <li>Volte ao Dark Forge e clique em verificar. O aplicativo tenta iniciar o Ollama automaticamente.</li>
+    <li>Baixe o Qwen3 4B pelo botão abaixo. São cerca de 2,5 GB e a primeira geração pode demorar.</li></ol>
+    <div class="actions"><button id="checkSetup">Verificar conexão</button><button id="pullModel" class="primary">Baixar Qwen3 4B</button></div>
+    <p id="pullStatus" class="hint" role="status">Use o aplicativo para verificar o modelo.</p>
+  </div>
+  <div class="panel"><h3>Prompts de imagem opcionais</h3>
+    <p>A aba Imagens de mangá cria textos em inglês para quadros individuais ou uma página. Copie os prompts para o gerador de imagens que preferir. Nenhum gerador de imagens precisa ser instalado.</p>
+    <p>Você pode enviar a sequência ao storyboard de vídeo e revisar câmera, ação e tempos.</p>
+  </div>
+  <div class="panel"><h3>Conexões e privacidade</h3>
+    <p>O Ollama processa os textos no computador. A busca AniList e a tradução MyMemory usam a internet e enviam os termos ou textos consultados a esses serviços. O download do modelo também precisa de internet.</p>
+    <button id="exitApp">Encerrar Dark Forge</button>
+  </div>
+</section>

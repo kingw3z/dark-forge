@@ -1,0 +1,13 @@
+outputs/
+work/build-tools/
+work/signing-tools/
+work/qa-dom/
+work/dist/
+work/pyinstaller-build*/
+work/release-*/
+work/release-assets/
+work/spec/
+__pycache__/
+*.pyc
+*.log
+*.dpapi
